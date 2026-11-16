@@ -38,7 +38,7 @@ $bat = if ($Role -eq 'Office') { 'Run-DailySummary.bat' } else { 'Run-FarmCheck.
 $batPath = Join-Path $PSScriptRoot $bat
 if (-not (Test-Path -LiteralPath $batPath)) { throw "Not found: $batPath" }
 
-$at = [datetime]::ParseExact($Time, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+$at = [datetime]::ParseExact($Time, [string[]]@('H:mm', 'HH:mm'), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None)
 $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"`"$batPath`" nopause`"" -WorkingDirectory $PSScriptRoot
 $trigger = New-ScheduledTaskTrigger -Daily -At $at
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 30)

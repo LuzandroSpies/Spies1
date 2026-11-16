@@ -25,6 +25,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'FarmCheck.Core.ps1')
+$ConfigPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ConfigPath)
 
 try {
     $config = Read-JsonConfig $ConfigPath

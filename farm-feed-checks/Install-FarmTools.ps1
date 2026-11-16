@@ -12,6 +12,7 @@ param([string]$ConfigPath = (Join-Path $PSScriptRoot 'office-config.json'))
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'FarmCheck.Core.ps1')
+$ConfigPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ConfigPath)
 
 $cfg = Read-JsonConfig $ConfigPath
 $cfgDir = Split-Path ([IO.Path]::GetFullPath($ConfigPath)) -Parent

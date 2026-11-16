@@ -25,6 +25,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'FarmCheck.Core.ps1')
+$ConfigPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ConfigPath)
 
 $cfg = Read-JsonConfig $ConfigPath
 $cfgDir = Split-Path ([IO.Path]::GetFullPath($ConfigPath)) -Parent
@@ -103,9 +104,9 @@ $headline = "$($counts.FAIL) problem(s), $($counts.WARN) warning(s), $($counts.O
 
 $summary = [pscustomobject]@{
     date      = $today
-    builtAt   = $Now.ToString('yyyy-MM-ddTHH:mm:ss')
+    builtAt   = $Now.ToString('yyyy-MM-ddTHH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
     headline  = $headline
-    overall   = Get-WorstStatus $farmReports
+    overall   = $(if ($counts.FAIL) { 'FAIL' } elseif ($counts.WARN) { 'WARN' } else { 'OK' })
     farms     = @($farmReports)
 }
 

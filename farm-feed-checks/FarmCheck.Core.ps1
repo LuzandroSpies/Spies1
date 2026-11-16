@@ -208,7 +208,7 @@ function Get-NumericColumnRules {
         foreach ($p in $numCfg.PSObject.Properties) {
             if ($p.Name.StartsWith('_')) { continue }
             $actual = $ColMap[$p.Name.Trim().ToLower()]
-            if ($actual) { $rules[$actual] = $p.Value }
+            if ($actual) { $rules[$actual] = $p.Value } else { $rules[$p.Name] = $null }
         }
         return $rules
     }
@@ -283,8 +283,13 @@ function Test-FeedFileContent {
     if ($rules.Count -eq 0) {
         [void]$results.Add((New-CheckResult 'Feed values' 'SKIP' 'No numeric feed columns configured or detected.'))
     }
-    foreach ($col in $rules.Keys) {
+    foreach ($col in @($rules.Keys)) {
         $rule = $rules[$col]
+        if ($null -eq $rule) {
+            [void]$results.Add((New-CheckResult "Values: $col" 'FAIL' "Feed column '$col' (in numericColumns) is not in the file. Columns in file: $($cols -join ', ')."))
+            $rules.Remove($col)
+            continue
+        }
         $min = Get-Opt $rule 'min' $null
         $max = Get-Opt $rule 'max' $null
         $allowBlank = [bool](Get-Opt $rule 'allowBlank' $false)
@@ -578,7 +583,10 @@ function Invoke-FarmChecks {
         }
     }
 
-    if ($null -ne $file -and $file.Length -gt 0) {
+    if ($null -ne $file -and $file.Length -gt 0 -and $file.LastWriteTime.Date -ne $Now.Date) {
+        [void]$results.Add((New-CheckResult 'Feed values' 'SKIP' "Not checked - $($file.Name) is not today's file."))
+    }
+    elseif ($null -ne $file -and $file.Length -gt 0) {
         $fileCfg = Get-Opt $Config 'file' $null
         $historyDir = Join-Path $StateDir 'history'
         $prevFile = Get-PreviousHistoryFile $historyDir $Now
@@ -618,7 +626,7 @@ function Invoke-FarmChecks {
         system     = [string](Get-Opt $Config 'system' '')
         source     = $Source
         computer   = [string]$env:COMPUTERNAME
-        checkedAt  = $Now.ToString('yyyy-MM-ddTHH:mm:ss')
+        checkedAt  = $Now.ToString('yyyy-MM-ddTHH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
         overall    = Get-WorstStatus $checks
         checks     = $checks
     }

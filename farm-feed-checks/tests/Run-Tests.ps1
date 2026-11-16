@@ -100,6 +100,10 @@ try {
     Assert ($r.overall -eq 'FAIL') 'overall FAIL'
     $r = Invoke-Farm $f $day2.Date.AddHours(5)
     Assert ((Get-Check $r 'Feed file arrived').status -eq 'OK') 'before 06:00 yesterday''s file is still fine'
+    $c = Get-Check $r 'File is new'
+    Assert ($null -eq $c) 'early check does not call yesterday''s file a repeat' $c
+    Assert ((Get-Check $r 'Feed values').status -eq 'SKIP') 'early check skips content of yesterday''s file'
+    Assert (@(Get-ChildItem (Join-Path $f.Tool 'history') -Filter '2026-11-16*' -ErrorAction SilentlyContinue).Count -eq 0) 'early check does not save yesterday''s file as today''s'
     $f2 = New-Farm 'Empty Folder Farm'
     $r = Invoke-Farm $f2 $day2
     Assert ((Get-Check $r 'Feed file arrived').status -eq 'FAIL') 'no file at all is FAIL'
@@ -216,6 +220,10 @@ try {
     $r = Invoke-Farm $f $day2
     $c = Get-Check $r 'Required columns'
     Assert ($c.status -eq 'FAIL' -and $c.message -like '*DryMatter*') 'missing column is FAIL' $c
+    $f = New-Farm 'Wrong Column Farm' { param($c) $c.file.numericColumns = [pscustomobject]@{ FeedKgAsFed = [pscustomobject]@{ min = 0 } } }
+    Write-Feed (Join-Path $f.Folder 'feed.csv') (& $morning $day2)
+    $r = Invoke-Farm $f $day2
+    Assert ((Get-Check $r 'Values: FeedKgAsFed').status -eq 'FAIL') 'configured feed column missing from file is FAIL'
 
     Write-Host "`n== M. Semicolon file with comma decimals, auto-detected columns" -ForegroundColor Cyan
     $f = New-Farm 'Euro Farm' { param($c) $c.file.numericColumns = $null }
@@ -262,6 +270,8 @@ try {
     Assert ((@($byName['New Farm'].checks) | Where-Object { $_.name -eq 'Feed file arrived' }).status -eq 'FAIL') 'office: sees missing file through Box'
     Assert ($byName['Not There Farm'].overall -eq 'FAIL') 'office: missing Box folder is FAIL'
     Assert ($sum.headline -like '3 problem(s), 0 warning(s), 1 OK*') 'office: headline counts' $sum.headline
+    Assert ($sum.overall -eq 'FAIL') 'office: overall is FAIL when any farm fails' $sum.overall
+    Assert ($LASTEXITCODE -eq 1) 'office: exit code 1 when a farm fails' $LASTEXITCODE
     $html = Get-Content (Join-Path $office 'output\summary.html') -Raw
     Assert ($html -like '*Bad Values Farm*' -and $html -like '*1004 = -2*') 'office: HTML summary has the details'
 
@@ -269,7 +279,11 @@ try {
         Write-Host "`n== O. Double-click launcher (real date)" -ForegroundColor Cyan
         $f = New-Farm 'Bat Farm'
         Write-Feed (Join-Path $f.Folder 'feed.csv') (Get-Date).Date.AddHours(5)
-        & cmd.exe /c "`"$(Join-Path $f.Tool 'Run-FarmCheck.bat')`" nopause" *> $null
+        # When the tests run in PowerShell 7, don't let Windows PowerShell 5.1 inherit PS7's module path.
+        $savedModulePath = $env:PSModulePath
+        $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+        try { & cmd.exe /c "`"$(Join-Path $f.Tool 'Run-FarmCheck.bat')`" nopause" *> $null }
+        finally { $env:PSModulePath = $savedModulePath }
         Assert ($LASTEXITCODE -eq 0) 'Run-FarmCheck.bat exits OK' $LASTEXITCODE
         Assert (Test-Path (Join-Path $f.Tool ("reports\{0}_farm-pc.json" -f (Get-Date).ToString('yyyy-MM-dd')))) 'Run-FarmCheck.bat writes today''s report'
 
