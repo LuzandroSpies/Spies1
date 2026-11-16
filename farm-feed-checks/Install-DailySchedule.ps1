@@ -14,12 +14,18 @@
     .\Install-DailySchedule.ps1 -Role Office -Remove
 #>
 param(
-    [ValidateSet('Office', 'Farm')][string]$Role = 'Office',
-    [string]$Time = '07:30',
+    [string]$Role = '',   # Office or Farm; worked out automatically if left out
+    [string]$Time = '',
     [string]$TaskName,
     [switch]$Remove
 )
 $ErrorActionPreference = 'Stop'
+# No -Role given: in a farm's _FarmCheck folder it's the farm check, otherwise the office summary.
+if (-not $Role) {
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Run-DailySummary.bat')) { $Role = 'Office' } else { $Role = 'Farm' }
+}
+if ($Role -ne 'Office' -and $Role -ne 'Farm') { throw "-Role must be Office or Farm." }
+if (-not $Time) { if ($Role -eq 'Office') { $Time = '07:30' } else { $Time = '07:00' } }
 if (-not $TaskName) { $TaskName = "Farm feed check ($Role)" }
 
 if ($Remove) {

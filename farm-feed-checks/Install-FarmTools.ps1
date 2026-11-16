@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     For each farm in office-config.json it creates <farm folder>\_FarmCheck\ containing
-    FarmCheck.ps1, FarmCheck.Core.ps1 and Run-FarmCheck.bat (always replaced with the latest
+    FarmCheck.ps1, FarmCheck.Core.ps1, Run-FarmCheck.bat and Install-DailySchedule.ps1 (always replaced with the latest
     version) and a farm-config.json from the DelPro / Afimilk template (only if there isn't one
     already - your settings are never overwritten). Box then syncs it to the farm PC.
 #>
@@ -27,7 +27,7 @@ foreach ($farm in @(Get-Opt $cfg 'farms' @())) {
     }
     $dest = Join-Path $farmFolder '_FarmCheck'
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
-    foreach ($f in @('FarmCheck.ps1', 'FarmCheck.Core.ps1', 'Run-FarmCheck.bat')) {
+    foreach ($f in @('FarmCheck.ps1', 'FarmCheck.Core.ps1', 'Run-FarmCheck.bat', 'Install-DailySchedule.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination (Join-Path $dest $f) -Force
     }
     $farmCfgPath = Join-Path $dest 'farm-config.json'
