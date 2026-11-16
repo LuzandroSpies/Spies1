@@ -1,0 +1,23 @@
+name: Farm feed checks - tests
+
+on:
+  push:
+    paths:
+      - 'farm-feed-checks/**'
+      - '.github/workflows/farm-feed-checks.yml'
+  pull_request:
+    paths:
+      - 'farm-feed-checks/**'
+  workflow_dispatch:
+
+jobs:
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests on Windows PowerShell 5.1 (what farm PCs have)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File farm-feed-checks\tests\Run-Tests.ps1
+      - name: Tests on PowerShell 7
+        shell: pwsh
+        run: pwsh -NoProfile -File farm-feed-checks/tests/Run-Tests.ps1

@@ -1,0 +1,29 @@
+{
+  "_help": "Copy this file to office-config.json and fill it in. Keys starting with _ are notes.",
+
+  "_boxRootHelp": "The folder on the office PC (Box Drive) that contains one folder per farm.",
+  "boxRoot": "%USERPROFILE%\\Box\\Farm Feed",
+
+  "farms": [
+    { "folder": "Example DelPro Farm", "system": "DelPro" },
+    { "folder": "Example Afimilk Farm", "system": "Afimilk" }
+  ],
+
+  "_pcCheckDueByHelp": "After this time, a farm whose PC check has not run today is flagged.",
+  "pcCheckDueBy": "10:00",
+
+  "outputFolder": "output",
+  "stateFolder": "state",
+
+  "email": {
+    "_help": "Optional. Run Save-EmailCredential.ps1 once to store the password (encrypted for this Windows user). send: always | problems",
+    "enabled": false,
+    "send": "always",
+    "smtpServer": "smtp.office365.com",
+    "port": 587,
+    "useSsl": true,
+    "from": "you@example.com",
+    "to": ["you@example.com"],
+    "credentialFile": "email-credential.xml"
+  }
+}

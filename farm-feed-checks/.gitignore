@@ -1,0 +1,5 @@
+# Office-specific settings and generated files
+office-config.json
+email-credential.xml
+output/
+state/

@@ -1,0 +1,55 @@
+{
+  "_help": "Settings for ONE farm. Lives in <farm Box folder>\\_FarmCheck\\farm-config.json. Keys starting with _ are notes and are ignored. Relative paths start from the farm's Box folder. See README.md.",
+
+  "farmName": "FARM NAME",
+  "system": "DelPro",
+
+  "importFolder": ".",
+  "filePattern": ["*.csv", "*.txt"],
+  "fileMustArriveBy": "06:00",
+
+  "file": {
+    "_help": "Describe the feed file you send to the farm. Leave numericColumns out to auto-check every number column for blanks and negatives.",
+    "delimiter": "auto",
+    "hasHeader": true,
+    "skipLines": 0,
+    "keyColumn": "",
+    "requiredColumns": [],
+    "minRows": 1,
+    "numericColumns": null,
+    "_numericColumnsExample": { "FeedKg": { "min": 0, "max": 30 } },
+    "maxChangePercent": 30,
+    "maxTotalChangePercent": 15,
+    "maxRowCountChangePercent": 10
+  },
+
+  "importConfirmation": {
+    "_help": "How to tell that DelPro took the file in. type: none | fileMoved (file disappears from importFolder / appears in processedFolder) | logFile (read the import log).",
+    "type": "none",
+    "pickupWithinMinutes": 60,
+    "processedFolder": "",
+    "logFile": "",
+    "successPattern": "(?i)success|completed|imported",
+    "errorPattern": "(?i)error|fail|exception"
+  },
+
+  "_requiredProgramsHelp": "Program names that must be running, as shown in Task Manager > Details (e.g. \"SomeProgram.exe\"). Leave empty to skip.",
+  "requiredPrograms": [],
+
+  "_requiredServicesHelp": "Windows services that must be running, e.g. the SQL Server instance the farm software uses (services.msc > Name column, e.g. MSSQL$SQLEXPRESS). Leave empty to skip.",
+  "requiredServices": [],
+
+  "_databaseChecksHelp": "Optional read-only SELECT queries against the DelPro database. expect: notEmpty | dateIsToday | dateWithinHours (with hours) | range (with min/max).",
+  "databaseChecks": [],
+  "_databaseChecksExample": [
+    {
+      "name": "Last feed import",
+      "connectionString": "Server=.\\SQLEXPRESS;Database=DATABASE_NAME;Integrated Security=True;Connect Timeout=10",
+      "query": "SELECT MAX(SomeDateColumn) FROM SomeTable",
+      "expect": "dateIsToday"
+    }
+  ],
+
+  "minFreeDiskGB": 5,
+  "keepHistoryDays": 30
+}
