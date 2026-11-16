@@ -32,6 +32,11 @@ function New-Farm {
     foreach ($f in 'FarmCheck.ps1', 'FarmCheck.Core.ps1', 'Run-FarmCheck.bat') { Copy-Item (Join-Path $root $f) $tool }
     $cfg = Get-Content (Join-Path $root 'templates\farm-config.delpro.json') -Raw | ConvertFrom-Json
     $cfg.farmName = $Name
+    # These farms test the feed-file checks on their own (no Box folder layout, no Box Drive).
+    $cfg.boxFolders = @()
+    $cfg.checkFeedFile = $true
+    $cfg.importFolder = '.'
+    $cfg.requiredPrograms = @()
     $cfg.filePattern = @('feed*.csv')
     $cfg.file.keyColumn = 'Cow'
     $cfg.file.requiredColumns = @('Cow', 'FeedKg')
@@ -236,6 +241,90 @@ try {
     $r = Invoke-Farm $f $day2
     Assert ((Get-Check $r 'Values: FeedKg').status -eq 'FAIL') 'auto-detected column flags negatives'
 
+    Write-Host "`n== Q. IDEAL FEEDING Box folders - DelPro template" -ForegroundColor Cyan
+    function New-TemplateFarm {
+        # A farm using the real template as installed, with a Box folder laid out like the flowchart.
+        param([string]$Name, [string]$System, [datetime]$Time, [switch]$NoReports)
+        $folder = Join-Path $box $Name
+        $tool = Join-Path $folder '_FarmCheck'
+        New-Item -ItemType Directory -Force -Path $tool | Out-Null
+        foreach ($f in 'FarmCheck.ps1', 'FarmCheck.Core.ps1') { Copy-Item (Join-Path $root $f) $tool }
+        $cfg = Get-Content (Join-Path $root "templates\farm-config.$($System.ToLower()).json") -Raw | ConvertFrom-Json
+        $cfg.farmName = $Name
+        $cfg.requiredPrograms = @()      # no Box Drive on the test machine
+        $cfg.minFreeDiskGB = 1
+        $cfg.PSObject.Properties.Remove('dateFormat')
+        $cfgPath = Join-Path $tool 'farm-config.json'
+        [IO.File]::WriteAllText($cfgPath, ($cfg | ConvertTo-Json -Depth 8), $utf8)
+        $files = @('BCSProcess\COWS BCS.xls', 'Input\BCS.xls', "Input\IDEAL WEIGHT $System.xls", 'Input\IMPORT.xls',
+            'Input\INVOER A.xls', 'Input\INVOER B.xls', 'Input\MENU A.xls', 'Input\MENU B.xls')
+        foreach ($d in 'BCSProcess', 'Input', 'Output', 'Process') { New-Item -ItemType Directory -Force (Join-Path $folder $d) | Out-Null }
+        if ($System -eq 'Afimilk' -and -not $NoReports) { New-Item -ItemType Directory -Force (Join-Path $folder 'Reports') | Out-Null }
+        foreach ($rel in $files) { Set-BoxFile (Join-Path $folder $rel) $Time }
+        [pscustomobject]@{ Name = $Name; Folder = $folder; Tool = $tool; ConfigPath = $cfgPath }
+    }
+    function Set-BoxFile {
+        param([string]$Path, [datetime]$Time)
+        [IO.File]::WriteAllText($Path, 'x', $utf8)
+        (Get-Item -LiteralPath $Path).LastWriteTime = $Time
+    }
+
+    $d = New-TemplateFarm 'DelPro Box Farm' 'DelPro' (& $morning $day2)
+    $r = Invoke-Farm $d $day2
+    foreach ($n in 'BCSProcess', 'Input', 'Output', 'Process') {
+        Assert ((Get-Check $r "Box: $n").status -eq 'OK') "delpro: $n OK on a normal day" (Get-Check $r "Box: $n")
+    }
+    Assert ($r.overall -eq 'OK') 'delpro: normal day overall OK (feed-file checks off by default)' $r.checks
+    Assert ($null -eq (Get-Check $r 'Feed file arrived')) 'delpro: old feed-file check is off in the template'
+
+    $early = $day2.Date.AddHours(5)
+    $d2 = New-TemplateFarm 'DelPro Early Farm' 'DelPro' (& $morning $day1)
+    $r = Invoke-Farm $d2 $early
+    Assert ((Get-Check $r 'Box: Input').status -eq 'OK' -and (Get-Check $r 'Box: Input').message -like '*not due until 06:00*') 'delpro: yesterday''s Invoere OK before 06:00' (Get-Check $r 'Box: Input')
+
+    Set-BoxFile (Join-Path $d.Folder 'Input\INVOER B.xls') (& $morning $day1)
+    Remove-Item (Join-Path $d.Folder 'Input\MENU A.xls')
+    Set-BoxFile (Join-Path $d.Folder 'Output\INVOER A.xls') $day2.AddHours(-3)
+    Set-BoxFile (Join-Path $d.Folder 'Process\IMPORT1.xls') $day2.AddMinutes(-10)
+    Remove-Item (Join-Path $d.Folder 'BCSProcess\COWS BCS.xls')
+    $r = Invoke-Farm $d $day2
+    $in = Get-Check $r 'Box: Input'
+    Assert ($in.status -eq 'FAIL' -and $in.message -like '*INVOER B.xls*' -and $in.message -like '*Annexure D1*') 'delpro: old Invoer flagged with Annexure D1 fix' $in
+    Assert ($in.message -like '*2 ''INVOER'' file(s) but 1 ''MENU''*') 'delpro: Invoer / Menu count mismatch flagged' $in
+    Assert ((Get-Check $r 'Box: Output').status -eq 'FAIL' -and (Get-Check $r 'Box: Output').message -like '*FinFarm DelPro server*') 'delpro: files left in Output -> run server' (Get-Check $r 'Box: Output')
+    Assert ((Get-Check $r 'Box: Process').status -eq 'OK' -and (Get-Check $r 'Box: Process').message -like '*still being processed*') 'delpro: fresh IMPORT in Process is OK' (Get-Check $r 'Box: Process')
+    Assert ((Get-Check $r 'Box: BCSProcess').status -eq 'FAIL' -and (Get-Check $r 'Box: BCSProcess').message -like '*COWS BCS*') 'delpro: missing COWS BCS flagged' (Get-Check $r 'Box: BCSProcess')
+
+    (Get-Item (Join-Path $d.Folder 'Process\IMPORT1.xls')).LastWriteTime = $day2.AddHours(-2)
+    Remove-Item -Recurse (Join-Path $d.Folder 'Output')
+    $r = Invoke-Farm $d $day2
+    $pr = Get-Check $r 'Box: Process'
+    Assert ($pr.status -eq 'FAIL' -and $pr.message -like '*IMPORT1.xls*' -and $pr.message -like '*rename ONE to IMPORT*') 'delpro: stuck IMPORT1 flagged with rename fix' $pr
+    Assert ((Get-Check $r 'Box: Output').status -eq 'FAIL' -and (Get-Check $r 'Box: Output').message -like '*missing*') 'delpro: missing folder flagged'
+
+    Write-Host "`n== R. IDEAL FEEDING Box folders - Afimilk template" -ForegroundColor Cyan
+    $a = New-TemplateFarm 'Afimilk Box Farm' 'Afimilk' (& $morning $day2)
+    $r = Invoke-Farm $a $day2
+    Assert ($r.overall -eq 'OK') 'afimilk: normal day overall OK' $r.checks
+    Assert ((Get-Check $r 'Box: Reports').status -eq 'OK') 'afimilk: Reports folder checked'
+    Set-BoxFile (Join-Path $a.Folder 'Input\MENU A.xls') $day2.Date.AddHours(8)
+    $r = Invoke-Farm $a $day2
+    $in = Get-Check $r 'Box: Input'
+    Assert ($in.status -eq 'WARN' -and $in.message -like '*MENU A.xls (08:00)*' -and $in.message -like '*run the FinFarm server again*') 'afimilk: Menu changed after Invoere -> run server again' $in
+    Set-BoxFile (Join-Path $a.Folder 'Process\IMPORT.txt') $day2.AddHours(-2)
+    $r = Invoke-Farm $a $day2
+    Assert ((Get-Check $r 'Box: Process').status -eq 'FAIL' -and (Get-Check $r 'Box: Process').message -like '*Annexure C1*') 'afimilk: import stuck in Process -> Annexure C1' (Get-Check $r 'Box: Process')
+    $a2 = New-TemplateFarm 'Afimilk No Reports Farm' 'Afimilk' (& $morning $day2) -NoReports
+    $r = Invoke-Farm $a2 $day2
+    Assert ((Get-Check $r 'Box: Reports').status -eq 'FAIL') 'afimilk: missing Reports folder flagged'
+
+    . (Join-Path $root 'FarmCheck.Core.ps1')
+    Assert ((Test-DateFormat 'dayFirst' 'dd/MM/yyyy').status -eq 'OK') 'date format: dd/MM/yyyy OK'
+    Assert ((Test-DateFormat 'dayFirst' 'M/d/yyyy').status -eq 'FAIL') 'date format: M/d/yyyy FAIL'
+    Assert ((Test-DateFormat 'dayFirst' 'yyyy/MM/dd').status -eq 'FAIL') 'date format: yyyy/MM/dd FAIL'
+    $tpl = Get-Content (Join-Path $root 'templates\farm-config.afimilk.json') -Raw | ConvertFrom-Json
+    Assert ($tpl.dateFormat -eq 'dayFirst') 'afimilk template checks the date format'
+
     Write-Host "`n== N. Office summary" -ForegroundColor Cyan
     New-Item -ItemType Directory -Force (Join-Path $box 'New Farm') | Out-Null
     $office = Join-Path $tmp 'Office'
@@ -267,7 +356,8 @@ try {
     Assert ($byName['Bad Values Farm'].overall -eq 'FAIL') 'office: bad values farm FAIL'
     $pcc = @($byName['New Farm'].checks) | Where-Object { $_.name -eq 'Farm PC check' }
     Assert ($pcc.status -eq 'WARN' -and $pcc.message -like '*NOT run today*') 'office: flags farm whose PC check has not run' $pcc
-    Assert ((@($byName['New Farm'].checks) | Where-Object { $_.name -eq 'Feed file arrived' }).status -eq 'FAIL') 'office: sees missing file through Box'
+    $nfIn = @($byName['New Farm'].checks) | Where-Object { $_.name -eq 'Box: Input' }
+    Assert ($nfIn.status -eq 'FAIL' -and $nfIn.message -like '*missing*') 'office: checks the flowchart Box folders through Box' $nfIn
     Assert ($byName['Not There Farm'].overall -eq 'FAIL') 'office: missing Box folder is FAIL'
     Assert ($sum.headline -like '3 problem(s), 0 warning(s), 1 OK*') 'office: headline counts' $sum.headline
     Assert ($sum.overall -eq 'FAIL') 'office: overall is FAIL when any farm fails' $sum.overall

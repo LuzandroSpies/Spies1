@@ -53,8 +53,25 @@ Result colors: **OK** = fine · **WARN** = have a look · **FAIL** = something i
    the scripts are updated. It never overwrites a farm's settings.
 
 ### 2. Each farm: fill in `<farm folder>\_FarmCheck\farm-config.json`
-Open it in Notepad. The defaults already work: they check that the file arrived and auto-check
-every number column. Then fill in what you know:
+Open it in Notepad. The defaults follow the **IDEAL FEEDING flowcharts** (DelPro and Afimilk) and
+work as they are. Every day they check the farm's Box folder (from the office too, no TeamViewer):
+
+| Folder | Must hold | If not (the fix shown in the report) |
+|---|---|---|
+| `BCSProcess` | 1 `COWS BCS` file with today's date | DelPro: Annexure D1 (unless the farm has a BCS camera: delete that rule). Afimilk: Annexure A1 |
+| `Input` | `BCS`, `IDEAL WEIGHT`, `IMPORT`, `INVOER A..G` with today's date, and as many `MENU` as `INVOER` files | DelPro: Annexure D1. Afimilk: Annexure A1. Afimilk also warns when a Menu was changed after the Invoere: run the server again |
+| `Output` | nothing (files younger than 60 min are allowed) | Run the FinFarm server |
+| `Process` | nothing (files younger than 60 min are allowed) | DelPro: rename `IMPORT1`, `IMPORT2`... to `IMPORT` one at a time, or check the ISO Processor import path. Afimilk: Annexure C1 / C2 |
+| `Reports` | (Afimilk only) must exist | |
+
+Before `fileMustArriveBy` (default 06:00), yesterday's dates are not flagged yet. On the farm PC it
+also checks that Box Drive is running and, for Afimilk, that Windows' date format is
+day/month/year (Annexure D3). The import reports inside DelPro (ISO Error Monitoring) and
+AfiControl (Data import) still have to be looked at on screen, as the flowcharts describe.
+
+The settings below are for the optional feed-value check (`"checkFeedFile": true`), which reads
+one plain CSV/text feed file and checks its numbers. It is off in the templates because the
+Invoer files' format differs per farm. Fill in what you know:
 
 | Setting | What to put |
 |---|---|

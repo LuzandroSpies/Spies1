@@ -1,15 +1,64 @@
 {
-  "_help": "Settings for ONE farm. Lives in <farm Box folder>\\_FarmCheck\\farm-config.json. Keys starting with _ are notes and are ignored. Relative paths start from the farm's Box folder. See README.md.",
+  "_help": "Settings for ONE farm. Lives in <farm Box folder>\\_FarmCheck\\farm-config.json. Keys starting with _ are notes and are ignored. Relative paths start from the farm's Box folder. Follows the IDEAL FEEDING FLOW CHART AFIMILK. See README.md.",
 
   "farmName": "FARM NAME",
   "system": "Afimilk",
 
-  "importFolder": ".",
-  "filePattern": ["*.csv", "*.txt"],
+  "_fileMustArriveByHelp": "Time by which Afimilk has exported today's BCS / Invoere and the FinFarm server has run. Before this time, yesterday's dates are not flagged.",
   "fileMustArriveBy": "06:00",
 
+  "_boxFoldersHelp": "The daily Box folder check from the flowchart (sections 1-2). Each folder in the farm's Box folder and what must be in it. 'fix' is shown next to the problem.",
+  "boxFolders": [
+    {
+      "folder": "BCSProcess",
+      "files": [
+        { "pattern": "COWS BCS*", "name": "COWS BCS", "count": 1, "dated": "today",
+          "fix": "BCS did not export today: see Annexure A1 - in Afimilk Tools > Schedule, select COWS BCS > Execute now, then run the FinFarm server again." }
+      ]
+    },
+    {
+      "folder": "Input",
+      "files": [
+        { "pattern": "BCS*", "name": "BCS" },
+        { "pattern": "IDEAL WEIGHT*", "name": "IDEAL WEIGHT" },
+        { "pattern": "IMPORT*", "name": "IMPORT" },
+        { "pattern": "INVOER*", "name": "INVOER", "dated": "today",
+          "fix": "Invoere did not export today: see Annexure A1 - in Afimilk Tools > Schedule, select each Invoer not exported > Execute now; check it is in Box Output, then run the FinFarm server again." },
+        { "pattern": "MENU*", "name": "MENU" }
+      ],
+      "sameCount": [ { "files": "INVOER*", "as": "MENU*" } ],
+      "notNewerThan": [
+        { "files": "MENU*", "than": "INVOER*",
+          "fix": "Menus were changed after the Invoere were updated - run the FinFarm server again so feed levels use the new menus." }
+      ]
+    },
+    {
+      "folder": "Output",
+      "mustBeEmpty": true,
+      "graceMinutes": 60,
+      "fix": "Run the FinFarm Afimilk server."
+    },
+    {
+      "folder": "Process",
+      "mustBeEmpty": true,
+      "graceMinutes": 60,
+      "fix": "Import file not taken in by Afimilk. See Annexure C1 - AfiControl Tools > Data Exchange > 3 gears: protocol AFIFEED 1.0, all 3 boxes ticked, set the daily auto schedule to the next minute, save (press OK on 'unspecified error'), wait, check Process is empty. Still stuck: Annexure C2 - delete red / duplicate files in Process and run the farm again on the FinFarm server."
+    },
+    { "folder": "Reports" }
+  ],
+
+  "_dateFormatHelp": "Farm PC only. dayFirst = Windows' short date must be day/month/year, otherwise Afimilk gives a validation error (Annexure D3). Remove to skip.",
+  "dateFormat": "dayFirst",
+
+  "_stillManualHelp": "Not checked automatically (needs AfiControl on screen): Reports > System reports > Miscellaneous > Data import must show status success with today's date, one entry per Invoer, imported animals = total animals, and the event status below must be success. Validation error: Annexure D1 (Afimilk 5.5.7+ IMPORT file), D2 (Ideal Weight report headers: INDEX, COW, GROUP, LACT NO, DAYS TO DRY OFF, AVG WEIGHT, DAILY AVG YIELD, TPI, BIRTH DATE), D3 (date format).",
+
+  "_checkFeedFileHelp": "true = also read a feed file (importFolder + filePattern) and check its values and changes vs yesterday. Only works if that file is plain CSV/text, e.g. set filePattern to [\"INVOER A*.csv\"]. Off by default.",
+  "checkFeedFile": false,
+  "importFolder": "Input",
+  "filePattern": ["INVOER*.csv", "INVOER*.txt"],
+
   "file": {
-    "_help": "Describe the feed file you send to the farm. Leave numericColumns out to auto-check every number column for blanks and negatives.",
+    "_help": "Only used when checkFeedFile is true. Leave numericColumns out to auto-check every number column for blanks and negatives.",
     "delimiter": "auto",
     "hasHeader": true,
     "skipLines": 0,
@@ -24,7 +73,7 @@
   },
 
   "importConfirmation": {
-    "_help": "How to tell that Afimilk took the file in. type: none | fileMoved (file disappears from importFolder / appears in processedFolder) | logFile (read the import log).",
+    "_help": "Only used when checkFeedFile is true. The Process folder rule above already flags an import file that Afimilk did not take in.",
     "type": "none",
     "pickupWithinMinutes": 60,
     "processedFolder": "",
@@ -33,8 +82,8 @@
     "errorPattern": "(?i)error|fail|exception"
   },
 
-  "_requiredProgramsHelp": "Program names that must be running, as shown in Task Manager > Details (e.g. \"SomeProgram.exe\"). Leave empty to skip.",
-  "requiredPrograms": [],
+  "_requiredProgramsHelp": "Programs that must be running on the farm PC, as shown in Task Manager > Details without .exe. Box = Box Drive (flowchart step 1: Box must be open). Add the AfiControl program name once you have looked it up (AfiControl must be open).",
+  "requiredPrograms": ["Box"],
 
   "_requiredServicesHelp": "Windows services that must be running, e.g. the SQL Server instance the farm software uses (services.msc > Name column, e.g. MSSQL$SQLEXPRESS). Leave empty to skip.",
   "requiredServices": [],

@@ -551,6 +551,129 @@ function Test-SqlChecks {
     }
 }
 
+# ------------------------------------------------- Box folder layout checks ---
+# The IDEAL FEEDING flowcharts: the farm's Box folder holds BCSProcess, Input, Output and Process
+# (and Reports on Afimilk). Each entry in boxFolders describes what one of those folders must hold.
+
+function Get-FolderFiles {
+    param([string]$Folder, [string]$Pattern)
+    return @(Get-ChildItem -LiteralPath $Folder -File -Filter $Pattern -ErrorAction SilentlyContinue |
+            Where-Object { -not $_.Name.StartsWith('~$') -and $_.Name -ne 'desktop.ini' -and $_.Name -ne 'Thumbs.db' })
+}
+
+function Add-Fix {
+    param([string]$Message, $Rule)
+    $fix = [string](Get-Opt $Rule 'fix' '')
+    if ($fix) { return "$Message -> $fix" }
+    return $Message
+}
+
+function Test-BoxFolder {
+    # Checks one folder rule. Returns one result: worst status, with every problem in the message.
+    param($Rule, [string]$FarmFolder, $Config, [datetime]$Now)
+    $folderName = [string](Get-Opt $Rule 'folder' '')
+    $name = "Box: $folderName"
+    $path = Resolve-ConfigPath $folderName $FarmFolder
+    if (-not (Test-Path -LiteralPath $path -PathType Container)) {
+        return New-CheckResult $name 'FAIL' "Folder '$folderName' is missing from the farm's Box folder ($FarmFolder)."
+    }
+    $deadline = Parse-TimeOfDay (Get-Opt $Config 'fileMustArriveBy' '06:00')
+    $beforeDeadline = $Now.TimeOfDay -lt $deadline
+    $issues = New-Object System.Collections.ArrayList   # @(status, message)
+    $notes = New-Object System.Collections.ArrayList
+
+    if ([bool](Get-Opt $Rule 'mustBeEmpty' $false)) {
+        $grace = [int](Get-Opt $Rule 'graceMinutes' 0)
+        $files = @(Get-FolderFiles $path '*')
+        $stuck = @($files | Where-Object { ($Now - $_.LastWriteTime).TotalMinutes -gt $grace })
+        $fresh = @($files | Where-Object { ($Now - $_.LastWriteTime).TotalMinutes -le $grace })
+        if ($stuck.Count -gt 0) {
+            $list = ($stuck | Sort-Object Name | Select-Object -First 8 | ForEach-Object { "$($_.Name) ($($_.LastWriteTime.ToString('ddd HH:mm')))" }) -join ', '
+            [void]$issues.Add(@('FAIL', (Add-Fix "Must be empty but has $($stuck.Count) file(s): $list" $Rule)))
+        }
+        elseif ($fresh.Count -gt 0) {
+            [void]$notes.Add("$($fresh.Count) file(s) arrived in the last $grace min and are still being processed: $(($fresh | ForEach-Object { $_.Name }) -join ', ')")
+        }
+        else { [void]$notes.Add('empty') }
+    }
+
+    foreach ($fr in @(Get-Opt $Rule 'files' @())) {
+        $pat = [string](Get-Opt $fr 'pattern' '*')
+        $label = [string](Get-Opt $fr 'name' ($pat.TrimEnd('*').Trim()))
+        $files = @(Get-FolderFiles $path $pat)
+        $min = [int](Get-Opt $fr 'minCount' 1)
+        $exact = Get-Opt $fr 'count' $null
+        if ($files.Count -lt $min) {
+            [void]$issues.Add(@('FAIL', (Add-Fix "No '$label' file (looked for $pat)." $fr)))
+            continue
+        }
+        if ($null -ne $exact -and $files.Count -ne [int]$exact) {
+            [void]$issues.Add(@('WARN', "Expected $exact '$label' file(s), found $($files.Count): $(($files | ForEach-Object { $_.Name }) -join ', ')."))
+        }
+        if ((Get-Opt $fr 'dated' '') -eq 'today') {
+            $old = @($files | Where-Object { $_.LastWriteTime.Date -ne $Now.Date })
+            if ($old.Count -gt 0) {
+                $list = ($old | Sort-Object Name | ForEach-Object { "$($_.Name) ($($_.LastWriteTime.ToString('ddd dd MMM HH:mm')))" }) -join ', '
+                $yesterdayOnly = @($old | Where-Object { $_.LastWriteTime.Date -ne $Now.Date.AddDays(-1) }).Count -eq 0
+                if ($beforeDeadline -and $yesterdayOnly) {
+                    [void]$notes.Add("$($old.Count) '$label' file(s) still yesterday's - not due until $($Now.Date.Add($deadline).ToString('HH:mm'))")
+                }
+                else {
+                    [void]$issues.Add(@('FAIL', (Add-Fix "$($old.Count) of $($files.Count) '$label' file(s) do NOT have today's date: $list." $fr)))
+                }
+            }
+        }
+        [void]$notes.Add("$($files.Count) x $label")
+    }
+
+    foreach ($pair in @(Get-Opt $Rule 'sameCount' @())) {
+        $a = [string](Get-Opt $pair 'files' ''); $b = [string](Get-Opt $pair 'as' '')
+        if (-not $a -or -not $b) { continue }
+        $na = @(Get-FolderFiles $path $a).Count; $nb = @(Get-FolderFiles $path $b).Count
+        if ($na -ne $nb) {
+            [void]$issues.Add(@('FAIL', "There are $na '$($a.TrimEnd('*').Trim())' file(s) but $nb '$($b.TrimEnd('*').Trim())' file(s) - there must be the same number."))
+        }
+    }
+
+    foreach ($nt in @(Get-Opt $Rule 'notNewerThan' @())) {
+        # e.g. MENU files changed today AFTER the INVOER files were last updated -> run the server again.
+        $newerPat = [string](Get-Opt $nt 'files' ''); $thanPat = [string](Get-Opt $nt 'than' '')
+        $than = @(Get-FolderFiles $path $thanPat | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
+        if ($than.Count -eq 0) { continue }
+        $cut = $than[0].LastWriteTime
+        $newer = @(Get-FolderFiles $path $newerPat | Where-Object { $_.LastWriteTime -gt $cut -and $_.LastWriteTime.Date -eq $Now.Date })
+        if ($newer.Count -gt 0) {
+            $list = ($newer | ForEach-Object { "$($_.Name) ($($_.LastWriteTime.ToString('HH:mm')))" }) -join ', '
+            [void]$issues.Add(@('WARN', (Add-Fix "Changed after the last $($thanPat.TrimEnd('*').Trim()) update at $($cut.ToString('HH:mm')): $list." $nt)))
+        }
+    }
+
+    if ($issues.Count -eq 0) {
+        $msg = 'OK'; if ($notes.Count -gt 0) { $msg = (@($notes) -join '; ') + '.' }
+        return New-CheckResult $name 'OK' $msg
+    }
+    $status = 'WARN'
+    foreach ($i in $issues) { if ($i[0] -eq 'FAIL') { $status = 'FAIL' } }
+    return New-CheckResult $name $status ((@($issues | ForEach-Object { $_[1] })) -join ' | ')
+}
+
+function Test-BoxFolders {
+    param($Config, [string]$FarmFolder, [datetime]$Now)
+    foreach ($rule in @(Get-Opt $Config 'boxFolders' @())) {
+        if ($null -eq $rule -or -not (Get-Opt $rule 'folder' '')) { continue }
+        Test-BoxFolder $rule $FarmFolder $Config $Now
+    }
+}
+
+function Test-DateFormat {
+    # Afimilk validation errors happen when Windows' short date isn't day/month/year (Annexure D3).
+    param([string]$Expected, [string]$ShortDatePattern = [Globalization.CultureInfo]::CurrentCulture.DateTimeFormat.ShortDatePattern)
+    $name = 'Windows date format'
+    if ($Expected -ne 'dayFirst') { return New-CheckResult $name 'FAIL' "Unknown dateFormat '$Expected' (use dayFirst)." }
+    if ($ShortDatePattern -match '^\s*d') { return New-CheckResult $name 'OK' "Short date is $ShortDatePattern (day first)." }
+    return New-CheckResult $name 'FAIL' "Short date is $ShortDatePattern - must be day/month/year or the import gives a validation error -> Control Panel > Clock and Region > Region > set short and long date to day/month/year > Apply, then run the server again."
+}
+
 # ------------------------------------------------------------ run checks ---
 
 function Invoke-FarmChecks {
@@ -564,8 +687,14 @@ function Invoke-FarmChecks {
     $processedSetting = [string](Get-Opt (Get-Opt $Config 'importConfirmation' $null) 'processedFolder' '')
     $canSeeFiles = ($Source -eq 'farm-pc') -or (Test-IsRelativePath $importSetting)
     $file = $null
+    $checkFeedFile = [bool](Get-Opt $Config 'checkFeedFile' $true)
 
-    if (-not $canSeeFiles) {
+    foreach ($r in @(Test-BoxFolders $Config $FarmFolder $Now)) { [void]$results.Add($r) }
+
+    if (-not $checkFeedFile) {
+        # Feed-value checks are off (e.g. the Invoer files are not plain CSV/text).
+    }
+    elseif (-not $canSeeFiles) {
         [void]$results.Add((New-CheckResult 'Feed file arrived' 'SKIP' "Import folder is a local path on the farm PC ($importSetting) - checked by the PC check only."))
     }
     else {
@@ -612,7 +741,9 @@ function Invoke-FarmChecks {
 
     if ($Source -eq 'farm-pc') {
         $importFolder = Resolve-ConfigPath $importSetting $FarmFolder
-        [void]$results.Add((Test-ImportConfirmation $Config $file $FarmFolder $importFolder $Now))
+        if ($checkFeedFile) { [void]$results.Add((Test-ImportConfirmation $Config $file $FarmFolder $importFolder $Now)) }
+        $df = [string](Get-Opt $Config 'dateFormat' '')
+        if ($df) { [void]$results.Add((Test-DateFormat $df)) }
         foreach ($r in @(Test-RequiredProcesses (Get-Opt $Config 'requiredPrograms' @()))) { [void]$results.Add($r) }
         foreach ($r in @(Test-RequiredServices (Get-Opt $Config 'requiredServices' @()))) { [void]$results.Add($r) }
         foreach ($r in @(Test-SqlChecks (Get-Opt $Config 'databaseChecks' @()) $Now)) { [void]$results.Add($r) }
