@@ -4,20 +4,51 @@ on:
   push:
     paths:
       - 'farm-feed-checks/**'
+      - 'farm-feed-dashboard/**'
       - '.github/workflows/farm-feed-checks.yml'
   pull_request:
     paths:
       - 'farm-feed-checks/**'
+      - 'farm-feed-dashboard/**'
   workflow_dispatch:
 
 jobs:
   test-windows:
     runs-on: windows-latest
+    env:
+      FFC_SITE_URL: http://localhost:3999
+      FFC_FARM_KEY: ci-farm-key
+      FFC_DASH_PW: ci-dashboard-password
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Website tests
+        shell: pwsh
+        working-directory: farm-feed-dashboard
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+      - name: Build the farm installer and start the website locally
+        shell: pwsh
+        run: |
+          python farm-feed-checks/agent/build_installer.py --url $env:FFC_SITE_URL --folder "$env:RUNNER_TEMP\installer"
+          "FFC_INSTALLER_DIR=$env:RUNNER_TEMP\installer" >> $env:GITHUB_ENV
+          $env:FARM_KEY = $env:FFC_FARM_KEY
+          $env:DASHBOARD_PASSWORD = $env:FFC_DASH_PW
+          $env:LOCAL_STORE_DIR = "$env:RUNNER_TEMP\store"
+          $env:PORT = '3999'
+          Start-Process node -ArgumentList 'dev-server.mjs' -WorkingDirectory farm-feed-dashboard -RedirectStandardOutput "$env:RUNNER_TEMP\site.log" -RedirectStandardError "$env:RUNNER_TEMP\site.err"
+          Start-Sleep -Seconds 3
+          Invoke-WebRequest -UseBasicParsing "$env:FFC_SITE_URL/" | Select-Object -ExpandProperty StatusCode
       - name: Tests on Windows PowerShell 5.1 (what farm PCs have)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File farm-feed-checks\tests\Run-Tests.ps1
       - name: Tests on PowerShell 7
         shell: pwsh
         run: pwsh -NoProfile -File farm-feed-checks/tests/Run-Tests.ps1
+      - name: Website log
+        if: always()
+        shell: pwsh
+        run: Get-Content "$env:RUNNER_TEMP\site.log", "$env:RUNNER_TEMP\site.err" -ErrorAction SilentlyContinue

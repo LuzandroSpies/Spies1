@@ -53,7 +53,12 @@ Get-ChildItem -LiteralPath $reportDir -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -match '^(\d{4}-\d{2}-\d{2})_' -and $Matches[1] -lt $cutoff } |
     Remove-Item -Force -ErrorAction SilentlyContinue
 
+$sent = Send-ReportToDashboard $report ([string](Get-Opt $config 'dashboardUrl' '')) ([string](Get-Opt $config 'farmKey' ''))
+Write-JsonFile $sent (Join-Path $reportDir 'last-upload.json')
+
 Show-Report $report
-Write-Host "Saved to $base.txt (Box will sync it to the office)." -ForegroundColor DarkGray
+Write-Host ('[{0,-4}] ' -f $sent.status) -ForegroundColor (Get-StatusColor $sent.status) -NoNewline
+Write-Host "$($sent.name): $($sent.message)"
+Write-Host "Saved to $base.txt" -ForegroundColor DarkGray
 
 switch ($report.overall) { 'FAIL' { exit 1 } default { exit 0 } }

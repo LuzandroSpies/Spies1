@@ -760,6 +760,36 @@ function Invoke-FarmChecks {
         checkedAt  = $Now.ToString('yyyy-MM-ddTHH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
         overall    = Get-WorstStatus $checks
         checks     = $checks
+        manualChecks = [string](Get-Opt $Config '_stillManualHelp' '')
+        agentVersion = $script:AgentVersion
+    }
+}
+
+# ------------------------------------------------------------ dashboard ---
+
+$script:AgentVersion = '1.0.0'
+
+function Send-ReportToDashboard {
+    # POSTs the report to the farm feed website. Returns a check result describing what happened.
+    param($Report, [string]$DashboardUrl, [string]$FarmKey)
+    $name = 'Sent to website'
+    if ([string]::IsNullOrWhiteSpace($DashboardUrl) -or [string]::IsNullOrWhiteSpace($FarmKey)) {
+        return New-CheckResult $name 'SKIP' 'No website set up (dashboardUrl / farmKey in farm-config.json).'
+    }
+    try {
+        # Windows PowerShell 5.1 does not use TLS 1.2 by default.
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $uri = $DashboardUrl.TrimEnd('/') + '/api/report'
+        $body = [Text.Encoding]::UTF8.GetBytes(($Report | ConvertTo-Json -Depth 8 -Compress))
+        $resp = Invoke-RestMethod -Method Post -Uri $uri -Body $body -ContentType 'application/json; charset=utf-8' `
+            -Headers @{ 'x-farm-key' = $FarmKey } -TimeoutSec 30 -UseBasicParsing
+        if ($resp.ok) { return New-CheckResult $name 'OK' "Sent to $DashboardUrl." }
+        return New-CheckResult $name 'WARN' "Website did not accept the report: $($resp | ConvertTo-Json -Compress)"
+    }
+    catch {
+        $msg = $_.Exception.Message
+        if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { $msg = 'the farm key is wrong (401).' }
+        return New-CheckResult $name 'WARN' "Could not send to the website: $msg"
     }
 }
 

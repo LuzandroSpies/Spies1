@@ -387,6 +387,57 @@ try {
             Assert ($null -eq (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) 'scheduled task removed'
         }
     }
+    if ($env:OS -eq 'Windows_NT' -and $env:FFC_SITE_URL -and $env:FFC_INSTALLER_DIR) {
+        Write-Host "`n== S. Installer + website (end to end)" -ForegroundColor Cyan
+        $farmBox = Join-Path $box 'Installer Farm'
+        foreach ($d in 'BCSProcess', 'Input', 'Output', 'Process') { New-Item -ItemType Directory -Force (Join-Path $farmBox $d) | Out-Null }
+        'x' | Set-Content (Join-Path $farmBox 'BCSProcess\COWS BCS.csv')
+        foreach ($n in 'BCS.csv', 'IDEAL WEIGHT.csv', 'IMPORT.csv', 'INVOER A.csv', 'MENU A.csv') { 'x' | Set-Content (Join-Path $farmBox "Input\$n") }
+        $inst = Join-Path $tmp 'Installed'
+        $desk = Join-Path $tmp 'Desktop'
+        New-Item -ItemType Directory -Force $desk | Out-Null
+        $task = 'FarmFeedCheck test ' + [guid]::NewGuid().ToString('N').Substring(0, 6)
+        $installer = Join-Path $env:FFC_INSTALLER_DIR 'Install-FarmAgent.ps1'
+        $savedModulePath = $env:PSModulePath
+        $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+        try {
+            & $installer -FarmName 'Installer Farm' -System DelPro -BoxFolder $farmBox -FarmKey $env:FFC_FARM_KEY `
+                -InstallDir $inst -TaskName $task -ShortcutDir $desk -Silent *> $null
+        }
+        finally { $env:PSModulePath = $savedModulePath }
+
+        $cfg = Get-Content (Join-Path $inst 'farm-config.json') -Raw | ConvertFrom-Json
+        Assert ($cfg.farmName -eq 'Installer Farm' -and $cfg.system -eq 'DelPro') 'installer writes the farm config' $cfg.farmName
+        Assert ($cfg.farmFolder -eq [IO.Path]::GetFullPath($farmBox)) 'installer points the check at the Box folder' $cfg.farmFolder
+        Assert ($cfg.dashboardUrl -eq $env:FFC_SITE_URL) 'installer takes the website from settings.json' $cfg.dashboardUrl
+        Assert (@($cfg.boxFolders).Count -ge 4) 'installer uses the DelPro flowchart template'
+        Assert (Test-Path (Join-Path $desk 'Farm Feed Check.lnk')) 'installer adds the desktop shortcut'
+        $t = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+        Assert ($null -ne $t -and $t.Actions[0].Execute -eq 'wscript.exe') 'installer adds the hourly hidden task' $t.Actions[0].Execute
+        Assert ($t.Triggers[0].Repetition.Interval -eq 'PT1H') 'task repeats every hour' $t.Triggers[0].Repetition.Interval
+        $up = Get-Content (Join-Path $inst 'reports\last-upload.json') -Raw | ConvertFrom-Json
+        Assert ($up.status -eq 'OK') 'first check is sent to the website' $up
+
+        $site = $env:FFC_SITE_URL.TrimEnd('/')
+        $data = Invoke-RestMethod -Uri "$site/api/farms" -Headers @{ authorization = "Bearer $env:FFC_DASH_PW" } -UseBasicParsing
+        $farm = @($data.farms) | Where-Object { $_.farmId -eq 'installer-farm' }
+        Assert ($null -ne $farm) 'website lists the new farm' $data
+        Assert ((@($farm.checks) | Where-Object { $_.name -like 'Program: Box*' }).status -eq 'FAIL') 'website shows the farm''s problems (Box not running on the test PC)' $farm.checks
+        Assert ($farm.manualChecks -like '*ISO Error Monitoring*') 'website gets the still-check-by-hand note'
+
+        # The hourly task runs hidden and sends again.
+        $before = (Get-Item (Join-Path $inst 'reports\last-upload.json')).LastWriteTime
+        Start-ScheduledTask -TaskName $task
+        $deadline = (Get-Date).AddSeconds(90)
+        do { Start-Sleep -Seconds 3; $after = (Get-Item (Join-Path $inst 'reports\last-upload.json')).LastWriteTime }
+        while ($after -le $before -and (Get-Date) -lt $deadline)
+        Assert ($after -gt $before) 'scheduled task runs the check in the background' "$before / $after"
+
+
+        & $installer -Uninstall -InstallDir $inst -TaskName $task -ShortcutDir $desk -Silent *> $null
+        Assert (-not (Test-Path $inst) -and -not (Test-Path (Join-Path $desk 'Farm Feed Check.lnk'))) 'uninstall removes the program and shortcut'
+        Assert ($null -eq (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) 'uninstall removes the scheduled task'
+    }
 }
 catch {
     [void]$script:failures.Add("Test run crashed: $($_.Exception.Message)")

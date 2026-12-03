@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Farm Feed Checks</title>
+<style>
+  :root {
+    --bg: #f6f7f5; --card: #ffffff; --text: #1d2321; --muted: #5d6763; --line: #e1e5e2;
+    --ok: #1f7a3f; --ok-bg: #e3f4e8; --warn: #8a5a00; --warn-bg: #fff4d6;
+    --fail: #b42318; --fail-bg: #fde8e6; --off: #4b5563; --off-bg: #eceef1; --accent: #2f6b4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121614; --card: #1b201d; --text: #e7ece9; --muted: #9aa5a0; --line: #2c3430;
+      --ok: #6fd394; --ok-bg: #15301f; --warn: #f2c25c; --warn-bg: #352a10;
+      --fail: #ff8a7f; --fail-bg: #3b1a17; --off: #b6bec9; --off-bg: #262b31; --accent: #7cc4a0;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 18px; margin: 0; }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; }
+  button, .btn { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 8px; padding: 7px 12px; cursor: pointer; text-decoration: none; display: inline-block; }
+  button.primary, .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .muted { color: var(--muted); }
+  .summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+  .pill { border-radius: 999px; padding: 4px 12px; font-weight: 600; font-size: 14px; border: 0; }
+  .pill.active { outline: 2px solid var(--text); }
+  .FAIL { color: var(--fail); background: var(--fail-bg); }
+  .WARN { color: var(--warn); background: var(--warn-bg); }
+  .OK { color: var(--ok); background: var(--ok-bg); }
+  .OFFLINE { color: var(--off); background: var(--off-bg); }
+  .SKIP { color: var(--muted); background: transparent; }
+  .farm { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 12px; overflow: hidden; }
+  .farm-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; flex-wrap: wrap; }
+  .badge { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 3px 8px; letter-spacing: .02em; }
+  .farm-name { font-weight: 700; font-size: 16px; }
+  .farm-meta { color: var(--muted); font-size: 13px; width: 100%; }
+  .problems { border-top: 1px solid var(--line); }
+  .problem { padding: 10px 14px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 56px 1fr; gap: 10px; }
+  .problem:last-child { border-bottom: 0; }
+  .problem .what { font-weight: 600; }
+  .problem > .badge { align-self: start; justify-self: start; }
+  .fix { margin-top: 4px; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--bg); border-radius: 0 6px 6px 0; }
+  details { padding: 8px 14px; border-top: 1px solid var(--line); }
+  details summary { cursor: pointer; color: var(--muted); }
+  .all-checks { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+  .all-checks td { padding: 4px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  .all-checks td:first-child { font-weight: 700; width: 48px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .panel ol { padding-left: 20px; margin: 8px 0; }
+  .panel li { margin: 6px 0; }
+  code, .key { font-family: ui-monospace, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; word-break: break-all; }
+  #login { max-width: 360px; margin: 12vh auto; }
+  #login input { width: 100%; font: inherit; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); margin: 10px 0; }
+  .error { color: var(--fail); }
+  .empty { text-align: center; padding: 40px 16px; color: var(--muted); }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  @media (max-width: 520px) { .problem { grid-template-columns: 1fr; gap: 4px; } }
+</style>
+</head>
+<body>
+<div id="login" class="panel" hidden>
+  <h1 style="margin-top:0;font-size:20px">Farm Feed Checks</h1>
+  <form id="login-form">
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <button class="primary" type="submit">Open</button>
+    <p id="login-error" class="error" hidden></p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>Farm Feed Checks</h1>
+    <div style="display:flex;gap:8px">
+      <button id="btn-add">Add a farm</button>
+      <button id="btn-logout">Log out</button>
+    </div>
+  </header>
+  <main>
+    <section id="add" class="panel" hidden>
+      <h2 style="margin-top:0;font-size:17px">Install on a farm PC</h2>
+      <ol>
+        <li>On the farm PC (through TeamViewer), open this website and <a class="btn primary" href="/FarmFeedCheck-Setup.zip" download>Download the installer</a></li>
+        <li>Open the downloaded zip, click <b>Extract all</b>, then double-click <b>Setup.cmd</b> in the extracted folder. If Windows says "Windows protected your PC", click <b>More info &rarr; Run anyway</b>.</li>
+        <li>Fill in the farm name, pick <b>DelPro</b> or <b>Afimilk</b>, and browse to the farm's <b>Box folder</b> (the one with BCSProcess, Input, Output and Process in it).</li>
+        <li>Website: <code id="site-url"></code><br>Farm key: <span class="key" id="farm-key">…</span> <button id="btn-copy-key" type="button">Copy</button></li>
+        <li>Click <b>Install</b>. It runs the first check straight away and the farm appears here. After that it checks by itself every hour.</li>
+      </ol>
+      <p class="muted">To remove it later: run <b>Uninstall.cmd</b> from the extracted folder.</p>
+    </section>
+
+    <div class="toolbar">
+      <div class="summary" id="summary"></div>
+      <span class="muted" id="updated"></span>
+    </div>
+    <div id="farms"></div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const store = {
+    get() { try { return localStorage.getItem('ffc-pw') || ''; } catch { return ''; } },
+    set(v) { try { v ? localStorage.setItem('ffc-pw', v) : localStorage.removeItem('ffc-pw'); } catch {} },
+  };
+  let password = store.get();
+  let filter = 'ALL';
+  let farms = [];
+  const ORDER = { FAIL: 0, OFFLINE: 1, WARN: 2, OK: 3 };
+
+  function el(tag, attrs = {}, ...children) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else n.setAttribute(k, v);
+    }
+    for (const c of children) if (c != null) n.append(c);
+    return n;
+  }
+  function ago(iso) {
+    const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
+    if (!isFinite(mins)) return 'unknown';
+    if (mins < 1) return 'just now';
+    if (mins < 60) return mins + ' min ago';
+    const h = Math.round(mins / 60);
+    if (h < 48) return h + ' h ago';
+    return Math.round(h / 24) + ' days ago';
+  }
+  const stateOf = (f) => (f.offline ? 'OFFLINE' : f.overall);
+
+  async function api(path) {
+    const r = await fetch(path, { headers: { authorization: 'Bearer ' + password }, cache: 'no-store' });
+    if (r.status === 401) { const e = new Error('wrong password'); e.auth = true; throw e; }
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || ('HTTP ' + r.status));
+    return r.json();
+  }
+
+  function showLogin(msg) {
+    $('app').hidden = true; $('login').hidden = false;
+    $('login-error').hidden = !msg; $('login-error').textContent = msg || '';
+    $('pw').focus();
+  }
+
+  async function load() {
+    try {
+      const data = await api('/api/farms');
+      farms = data.farms;
+      $('login').hidden = true; $('app').hidden = false;
+      $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) +
+        ' · offline after ' + data.staleHours + ' h without a check';
+      render();
+    } catch (e) {
+      if (e.auth) { const hadPassword = Boolean(password); store.set(''); password = ''; showLogin(hadPassword ? 'Wrong password.' : ''); }
+      else { $('updated').textContent = 'Could not load: ' + e.message; }
+    }
+  }
+
+  function render() {
+    const counts = { FAIL: 0, OFFLINE: 0, WARN: 0, OK: 0 };
+    farms.forEach((f) => { counts[stateOf(f)] = (counts[stateOf(f)] || 0) + 1; });
+    const labels = { ALL: 'All ' + farms.length, FAIL: counts.FAIL + ' problem', OFFLINE: counts.OFFLINE + ' offline', WARN: counts.WARN + ' warning', OK: counts.OK + ' OK' };
+    const sum = $('summary'); sum.replaceChildren();
+    for (const k of ['ALL', 'FAIL', 'OFFLINE', 'WARN', 'OK']) {
+      if (k !== 'ALL' && !counts[k]) continue;
+      const b = el('button', { class: 'pill ' + (k === 'ALL' ? '' : k) + (filter === k ? ' active' : ''), type: 'button', text: labels[k] });
+      b.onclick = () => { filter = k; render(); };
+      sum.append(b);
+    }
+
+    const list = $('farms'); list.replaceChildren();
+    const shown = farms.filter((f) => filter === 'ALL' || stateOf(f) === filter)
+      .sort((a, b) => (ORDER[stateOf(a)] - ORDER[stateOf(b)]) || a.farmName.localeCompare(b.farmName));
+    if (!farms.length) {
+      list.append(el('div', { class: 'panel empty' }, 'No farms yet. Click ', el('b', { text: 'Add a farm' }), ' to install the check on a farm PC.'));
+      return;
+    }
+    for (const f of shown) list.append(farmCard(f));
+  }
+
+  function farmCard(f) {
+    const state = stateOf(f);
+    const head = el('div', { class: 'farm-head' },
+      el('span', { class: 'badge ' + state, text: state === 'OFFLINE' ? 'OFFLINE' : f.overall }),
+      el('span', { class: 'farm-name', text: f.farmName }),
+      el('span', { class: 'muted', text: f.system }),
+      el('div', { class: 'farm-meta', text: 'Last check ' + ago(f.receivedAt) + (f.computer ? ' on ' + f.computer : '') +
+        (f.offline ? ' - the farm PC may be off, asleep or offline' : '') }));
+    const card = el('div', { class: 'farm' }, head);
+
+    const problems = f.checks.filter((c) => c.status === 'FAIL' || c.status === 'WARN');
+    if (problems.length) {
+      const box = el('div', { class: 'problems' });
+      for (const c of problems) {
+        const [what, fix] = c.message.split(' -> ');
+        const body = el('div', {}, el('div', { class: 'what', text: c.name }), el('div', { text: what }));
+        if (fix) body.append(el('div', { class: 'fix', text: 'Fix: ' + fix }));
+        box.append(el('div', { class: 'problem' }, el('span', { class: 'badge ' + c.status, text: c.status }), body));
+      }
+      card.append(box);
+    }
+    if (f.manualChecks) {
+      card.append(el('details', {}, el('summary', { text: 'Still check by hand in ' + (f.system || 'the farm software') }),
+        el('p', { text: f.manualChecks })));
+    }
+    const table = el('table', { class: 'all-checks' });
+    for (const c of f.checks) {
+      table.append(el('tr', {}, el('td', { class: c.status, text: c.status }), el('td', { text: c.name }), el('td', { text: c.message })));
+    }
+    card.append(el('details', {}, el('summary', { text: 'All ' + f.checks.length + ' checks (' + (f.checkedAt || '').replace('T', ' ') + ', farm PC time)' }), table));
+    return card;
+  }
+
+  $('login-form').onsubmit = (e) => {
+    e.preventDefault();
+    password = $('pw').value; store.set(password);
+    load().then(() => { if (!$('app').hidden) $('pw').value = ''; });
+  };
+  $('btn-logout').onclick = () => { store.set(''); password = ''; showLogin(''); };
+  $('btn-add').onclick = async () => {
+    const panel = $('add'); panel.hidden = !panel.hidden;
+    $('site-url').textContent = location.origin;
+    if (!panel.hidden) {
+      try { $('farm-key').textContent = (await api('/api/farm-key')).farmKey || '(not set)'; }
+      catch { $('farm-key').textContent = '(could not load)'; }
+    }
+  };
+  $('btn-copy-key').onclick = () => { navigator.clipboard?.writeText($('farm-key').textContent); };
+
+  if (password) load(); else showLogin('');
+  setInterval(() => { if (password && !document.hidden) load(); }, 60000);
+})();
+</script>
+</body>
+</html>
