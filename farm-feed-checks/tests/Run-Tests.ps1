@@ -437,6 +437,33 @@ try {
         & $installer -Uninstall -InstallDir $inst -TaskName $task -ShortcutDir $desk -Silent *> $null
         Assert (-not (Test-Path $inst) -and -not (Test-Path (Join-Path $desk 'Farm Feed Check.lnk'))) 'uninstall removes the program and shortcut'
         Assert ($null -eq (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) 'uninstall removes the scheduled task'
+
+        # Afimilk farm: Afimilk flowchart rules (Reports folder, menus changed after the Invoere, date format).
+        $afiBox = Join-Path $box 'Afimilk Install Farm'
+        foreach ($d in 'BCSProcess', 'Input', 'Output', 'Process', 'Reports') { New-Item -ItemType Directory -Force (Join-Path $afiBox $d) | Out-Null }
+        'x' | Set-Content (Join-Path $afiBox 'BCSProcess\COWS BCS.csv')
+        foreach ($n in 'BCS.csv', 'IDEAL WEIGHT.csv', 'IMPORT.csv', 'INVOER A.csv', 'MENU A.csv') { 'x' | Set-Content (Join-Path $afiBox "Input\$n") }
+        (Get-Item (Join-Path $afiBox 'Input\INVOER A.csv')).LastWriteTime = (Get-Date).AddMinutes(-2)
+        (Get-Item (Join-Path $afiBox 'Input\MENU A.csv')).LastWriteTime = (Get-Date).AddMinutes(-1)
+        $afiInst = Join-Path $tmp 'InstalledAfimilk'
+        $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+        try {
+            & $installer -FarmName 'Afimilk Install Farm' -System Afimilk -BoxFolder $afiBox -FarmKey $env:FFC_FARM_KEY `
+                -InstallDir $afiInst -NoSchedule -NoShortcut -Silent *> $null
+        }
+        finally { $env:PSModulePath = $savedModulePath }
+        $afiCfg = Get-Content (Join-Path $afiInst 'farm-config.json') -Raw | ConvertFrom-Json
+        Assert ($afiCfg.system -eq 'Afimilk' -and $afiCfg.dateFormat -eq 'dayFirst') 'Afimilk install uses the Afimilk flowchart template' $afiCfg.system
+        $data = Invoke-RestMethod -Uri "$site/api/farms" -Headers @{ authorization = "Bearer $env:FFC_DASH_PW" } -UseBasicParsing
+        $afi = @($data.farms) | Where-Object { $_.farmId -eq 'afimilk-install-farm' }
+        Assert ($null -ne $afi -and $afi.system -eq 'Afimilk') 'website lists the Afimilk farm' $afi
+        $afiInput = @($afi.checks) | Where-Object { $_.name -eq 'Box: Input' }
+        Assert ($afiInput.status -eq 'WARN' -and $afiInput.message -like '*Changed after*') 'Afimilk: menus changed after the Invoere are flagged' $afiInput
+        Assert ((@($afi.checks) | Where-Object { $_.name -eq 'Box: Reports' }).status -eq 'OK') 'Afimilk: Reports folder checked'
+        Assert ($null -ne (@($afi.checks) | Where-Object { $_.name -eq 'Windows date format' })) 'Afimilk: Windows date format checked'
+        Assert ($afi.manualChecks -like '*Data import*') 'Afimilk: still-check-by-hand note is the AfiControl one'
+        & $installer -Uninstall -InstallDir $afiInst -TaskName 'not-installed' -ShortcutDir $desk -Silent *> $null
+        Assert (-not (Test-Path $afiInst)) 'Afimilk uninstall removes the program'
     }
 }
 catch {
