@@ -75,3 +75,18 @@ test('a farm that has not reported for a while shows as offline', async () => {
   const data = await (await getFarms()).json();
   assert.equal(data.farms.find((f) => f.farmId === 'old-farm').offline, true);
 });
+
+test('discovery scans are stored and readable with the dashboard password', async () => {
+  const { POST, GET } = await import('../api/discovery.js');
+  const bad = await POST(new Request('http://x/api/discovery', { method: 'POST', headers: { 'x-farm-key': 'nope' }, body: '{}' }));
+  assert.equal(bad.status, 401);
+  const ok = await POST(new Request('http://x/api/discovery', { method: 'POST', headers: { 'x-farm-key': 'farm-secret' }, body: JSON.stringify({ farmName: 'Smith Dairy', sql: [{ database: 'AfiFarm' }] }) }));
+  const { id } = await ok.json();
+  assert.match(id, /^discovery\/smith-dairy\//);
+  const auth = { authorization: 'Bearer dash-secret' };
+  assert.equal((await GET(new Request('http://x/api/discovery'))).status, 401);
+  const list = await (await GET(new Request('http://x/api/discovery', { headers: auth }))).json();
+  assert.deepEqual(list.scans, [id]);
+  const one = await (await GET(new Request('http://x/api/discovery?id=' + encodeURIComponent(id), { headers: auth }))).json();
+  assert.equal(one.sql[0].database, 'AfiFarm');
+});

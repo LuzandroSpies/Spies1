@@ -174,7 +174,7 @@ $BoxFolder = [IO.Path]::GetFullPath($BoxFolder)
 
 # ---------------------------------------------------------------- copy ---
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-foreach ($f in @('FarmCheck.ps1', 'FarmCheck.Core.ps1', 'Run-FarmCheck.bat', 'run-hidden.vbs', 'Install-FarmAgent.ps1', 'Uninstall.cmd')) {
+foreach ($f in @('FarmCheck.ps1', 'FarmCheck.Core.ps1', 'Run-FarmCheck.bat', 'run-hidden.vbs', 'Install-FarmAgent.ps1', 'Uninstall.cmd', 'Find-ImportData.ps1', 'Find-ImportData.cmd')) {
     $src = Join-Path $here $f
     if ((Test-Path -LiteralPath $src) -and ([IO.Path]::GetFullPath($src) -ne [IO.Path]::GetFullPath((Join-Path $InstallDir $f)))) {
         Copy-Item -LiteralPath $src -Destination (Join-Path $InstallDir $f) -Force

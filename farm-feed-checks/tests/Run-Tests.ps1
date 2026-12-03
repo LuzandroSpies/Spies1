@@ -425,6 +425,19 @@ try {
         Assert ((@($farm.checks) | Where-Object { $_.name -like 'Program: Box*' }).status -eq 'FAIL') 'website shows the farm''s problems (Box not running on the test PC)' $farm.checks
         Assert ($farm.manualChecks -like '*ISO Error Monitoring*') 'website gets the still-check-by-hand note'
 
+        # One-time read-only scan for where the farm software keeps its import results.
+        $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+        try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $inst 'Find-ImportData.ps1') *> $null }
+        finally { $env:PSModulePath = $savedModulePath }
+        $scanFile = Get-ChildItem (Join-Path $inst 'discovery') -Filter 'discovery-*.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+        Assert ($null -ne $scanFile) 'import-data scan saves its result'
+        if ($scanFile) {
+            $scan = Get-Content $scanFile.FullName -Raw | ConvertFrom-Json
+            Assert ($scan.farmName -eq 'Installer Farm' -and $null -ne $scan.windowsDateFormat) 'import-data scan records the farm and Windows date format' $scan.farmName
+        }
+        $scans = Invoke-RestMethod -Uri "$site/api/discovery" -Headers @{ authorization = "Bearer $env:FFC_DASH_PW" } -UseBasicParsing
+        Assert (@($scans.scans | Where-Object { $_ -like 'discovery/installer-farm/*' }).Count -ge 1) 'import-data scan reaches the website' $scans
+
         # The hourly task runs hidden and sends again.
         $before = (Get-Item (Join-Path $inst 'reports\last-upload.json')).LastWriteTime
         Start-ScheduledTask -TaskName $task

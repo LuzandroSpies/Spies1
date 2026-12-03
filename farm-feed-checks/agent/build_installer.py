@@ -12,6 +12,8 @@ FILES = {
     'Uninstall.cmd': os.path.join(HERE, 'Uninstall.cmd'),
     'Install-FarmAgent.ps1': os.path.join(HERE, 'Install-FarmAgent.ps1'),
     'run-hidden.vbs': os.path.join(HERE, 'run-hidden.vbs'),
+    'Find-ImportData.ps1': os.path.join(HERE, 'Find-ImportData.ps1'),
+    'Find-ImportData.cmd': os.path.join(HERE, 'Find-ImportData.cmd'),
     'FarmCheck.ps1': os.path.join(ROOT, 'FarmCheck.ps1'),
     'FarmCheck.Core.ps1': os.path.join(ROOT, 'FarmCheck.Core.ps1'),
     'Run-FarmCheck.bat': os.path.join(ROOT, 'Run-FarmCheck.bat'),
