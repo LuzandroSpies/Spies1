@@ -1,5 +1,7 @@
 # Farm Feed Checks: website
 
+**Live:** https://farm-feed-checks.vercel.app (Vercel project `farm-feed-checks` on the personal account). The installer download redirects to the zip in this branch on GitHub, so keep this branch (or update the redirect in `vercel.json`).
+
 A private website that shows the result of every farm's feed check.
 
 * **Farm PCs** have the Farm Feed Check installed. It checks the farm's Box folders every hour,
