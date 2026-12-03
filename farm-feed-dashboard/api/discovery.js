@@ -10,7 +10,7 @@ export async function POST(request) {
   const text = await request.text();
   if (text.length > MAX_BYTES) return json({ ok: false, error: 'scan too large' }, 413);
   let scan;
-  try { scan = JSON.parse(text.replace(/^﻿/, '')); } catch { return json({ ok: false, error: 'not JSON' }, 400); }
+  try { scan = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return json({ ok: false, error: 'not JSON' }, 400); }
   const farmId = farmIdFor(scan?.farmName || scan?.computer || 'unknown') || 'unknown';
   const pathname = `discovery/${farmId}/${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
   await putJson(pathname, { receivedAt: new Date().toISOString(), ...scan });

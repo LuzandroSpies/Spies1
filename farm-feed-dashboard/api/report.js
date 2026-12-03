@@ -13,7 +13,7 @@ export async function POST(request) {
   const text = await request.text();
   if (text.length > MAX_BYTES) return json({ ok: false, error: 'report too large' }, 413);
   let report;
-  try { report = JSON.parse(text.replace(/^﻿/, '')); } catch { return json({ ok: false, error: 'not JSON' }, 400); }
+  try { report = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return json({ ok: false, error: 'not JSON' }, 400); }
 
   const farmName = typeof report?.farmName === 'string' ? report.farmName.trim().slice(0, 100) : '';
   const farmId = farmIdFor(farmName);
